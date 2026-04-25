@@ -1,8 +1,8 @@
 /* HTTP server with embedded web UI + JSON config / status / OTA APIs.
  * Phase 1.0 base + Phase 1.1 auth + OTA endpoints.
  */
-#include "web_server.h"
-#include "ethernet_init.h"
+#include "gw_web.h"
+#include "net_eth.h"
 #include "gw_auth.h"
 #include "gw_config.h"
 #include "gw_diag.h"

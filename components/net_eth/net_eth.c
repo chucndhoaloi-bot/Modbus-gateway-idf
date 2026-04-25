@@ -1,7 +1,7 @@
 /* Ethernet bring-up for WT32-ETH01 (LAN8720 PHY, RMII external 50 MHz clock).
  * Phase 0.1 base + Phase 0.7 static-IP support + Phase 1.1 link-state vars.
  */
-#include "ethernet_init.h"
+#include "net_eth.h"
 #include "gw_config.h"
 
 #include "esp_eth.h"

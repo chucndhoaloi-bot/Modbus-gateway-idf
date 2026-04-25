@@ -3,7 +3,7 @@
  * Phase 1.1 build_fc03/build_fc05/build_fc06.
  */
 #include "modbus_rtu.h"
-#include "uart_rs485.h"
+#include "rs485.h"
 
 #include "driver/uart.h"
 #include "esp_log.h"

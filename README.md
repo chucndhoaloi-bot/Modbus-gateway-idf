@@ -51,34 +51,34 @@ idf.py -p /dev/ttyUSB0 flash monitor
 The partition table (`partitions.csv`) is OTA-capable with two 1.94 MB app
 slots in 4 MB flash. First boot runs from `ota_0`.
 
-## Source layout
+## Source layout (Phase A — ESP-IDF components)
 
 ```
 modbus_gateway/
 ├── CMakeLists.txt
 ├── partitions.csv
 ├── sdkconfig.defaults
-└── main/
-    ├── CMakeLists.txt
-    ├── main.c              entry point
-    ├── ethernet_init.c/.h  LAN8720 / RMII bring-up
-    ├── uart_rs485.c/.h     UART2 + RS-485 driver
-    ├── modbus_rtu.c/.h     RTU framing, CRC, request builders
-    ├── modbus_tcp.c/.h     MBAP framing, TCP listener
-    ├── gateway.c/.h        RTU worker, TCP accept, per-client tasks
-    ├── udp_server.c/.h     UDP listener (port 502)
-    ├── gw_config.c/.h      NVS config, serial console
-    ├── gw_diag.c/.h        per-slave stats, error log, scan
-    ├── gw_health.c/.h      heap / stack monitor
-    ├── gw_auth.c/.h        HTTP Basic Auth
-    ├── gw_ota.c/.h         OTA POST handler + rollback
-    ├── gw_util.c/.h        misc helpers
-    ├── web_server.c/.h     HTTP server + JSON API + embedded UI
-    └── web/
-        ├── index.html
-        ├── style.css
-        └── app.js
+├── main/
+│   ├── CMakeLists.txt
+│   └── main.c                          ─ entry point only
+└── components/
+    ├── gw_util/                        ─ helpers, log/hex
+    ├── gw_config/                      ─ NVS persistence + serial console
+    ├── net_eth/                        ─ LAN8720 RMII bring-up
+    ├── rs485/                          ─ UART2 RS-485 driver
+    ├── modbus_proto/                   ─ RTU + TCP framing, CRC, MBAP
+    ├── modbus_gateway_core/            ─ RTU worker, queue, TCP/UDP listener
+    ├── gw_diag/                        ─ per-slave stats, scan, error log
+    ├── gw_health/                      ─ heap / stack monitor
+    ├── gw_auth/                        ─ HTTP Basic Auth (mbedTLS base64)
+    ├── gw_ota/                         ─ OTA POST handler + rollback
+    └── gw_web/                         ─ HTTP server + JSON API + UI
+        └── web/{index.html,style.css,app.js}
 ```
+
+Each component has its own `CMakeLists.txt` declaring `REQUIRES` /
+`PRIV_REQUIRES` / `INCLUDE_DIRS`, so dependency boundaries are explicit
+and changes to one module don't ripple into unrelated ones.
 
 ## HTTP / JSON API
 

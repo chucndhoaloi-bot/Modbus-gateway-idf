@@ -2,7 +2,9 @@
  * Phase 0.7 base + Phase 0.9 UDP fields + Phase 1.1 auth + watchdog fields.
  */
 #include "gw_config.h"
-#include "gw_diag.h"
+/* Forward decl to avoid component-level cycle gw_config <-> gw_diag.
+ * gw_diag links into gw_diag component which itself depends on gw_config. */
+extern void diag_handle_command(const char *cmd);
 
 #include "nvs_flash.h"
 #include "nvs.h"

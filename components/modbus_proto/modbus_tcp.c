@@ -2,7 +2,7 @@
  * Phase 0.3 base + Phase 1.1 build_mbtcp_exception().
  */
 #include "modbus_tcp.h"
-#include "uart_rs485.h"
+#include "rs485.h"
 
 #include "esp_log.h"
 

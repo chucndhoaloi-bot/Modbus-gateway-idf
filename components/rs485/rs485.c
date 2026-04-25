@@ -1,7 +1,7 @@
 /* RS-485 UART init — pin choice avoids RMII pins on WT32-ETH01.
  * Phase 0.1 base + Phase 0.7 (config-driven baud / parity / stop / data bits).
  */
-#include "uart_rs485.h"
+#include "rs485.h"
 #include "gw_config.h"
 
 #include "driver/uart.h"

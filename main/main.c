@@ -3,14 +3,14 @@
  * Ethernet → UART/RS485 → diagnostics → RTU queue/worker → TCP accept →
  * UDP server (if enabled) → HTTP server → health monitor → console.
  */
-#include "ethernet_init.h"
-#include "uart_rs485.h"
+#include "net_eth.h"
+#include "rs485.h"
 #include "gateway.h"
 #include "gw_config.h"
 #include "gw_diag.h"
 #include "gw_ota.h"
 #include "gw_health.h"
-#include "web_server.h"
+#include "gw_web.h"
 #include "udp_server.h"
 
 #include "esp_event.h"

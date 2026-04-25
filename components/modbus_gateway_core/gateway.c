@@ -3,11 +3,16 @@
  * 0.8 (diag hooks) + 1.1 (lifecycle, atomic client count, named tasks).
  */
 #include "gateway.h"
-#include "uart_rs485.h"
+#include "rs485.h"
 #include "modbus_rtu.h"
 #include "modbus_tcp.h"
 #include "gw_config.h"
-#include "gw_diag.h"
+/* Forward decls — gw_diag depends on us (gw_stats), so we cannot REQUIRE it
+ * without a cycle. Symbols resolve at final link. */
+#include "modbus_rtu.h"  /* rtu_result_t */
+extern void diag_update_slave(uint8_t address, rtu_result_t result, uint8_t exc);
+extern void diag_log_error(uint8_t slave_addr, uint8_t fc, rtu_result_t err,
+                           uint8_t exc, uint16_t txid);
 
 #include "driver/uart.h"
 #include "esp_log.h"
