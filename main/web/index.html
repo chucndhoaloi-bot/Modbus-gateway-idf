@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modbus Gateway</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <header>
+        <h1>Modbus TCP / RTU Gateway</h1>
+        <nav>
+            <button onclick="showTab('status')" id="btn-status" class="active">Status</button>
+            <button onclick="showTab('config')" id="btn-config">Config</button>
+            <button onclick="showTab('stats')"  id="btn-stats">Stats</button>
+            <button onclick="showTab('diag')"   id="btn-diag">Diagnostics</button>
+            <button onclick="showTab('ota')"    id="btn-ota">OTA</button>
+        </nav>
+    </header>
+
+    <main>
+        <section id="tab-status" class="tab active">
+            <h2>System Status</h2>
+            <div id="status-content">Loading...</div>
+            <button onclick="loadStatus()">Refresh</button>
+        </section>
+
+        <section id="tab-config" class="tab">
+            <h2>Configuration</h2>
+            <form id="config-form" onsubmit="saveConfig(event)">
+                <fieldset>
+                    <legend>Network</legend>
+                    <label>DHCP <input type="checkbox" id="cfg-dhcp"></label>
+                    <label>IP <input type="text" id="cfg-ip"></label>
+                    <label>Mask <input type="text" id="cfg-mask"></label>
+                    <label>Gateway <input type="text" id="cfg-gw"></label>
+                    <label>TCP Port <input type="number" id="cfg-tcp-port" min="1" max="65535"></label>
+                </fieldset>
+
+                <fieldset>
+                    <legend>RS-485 / RTU</legend>
+                    <label>Baud Rate
+                        <select id="cfg-baud">
+                            <option value="9600">9600</option>
+                            <option value="19200">19200</option>
+                            <option value="38400">38400</option>
+                            <option value="57600">57600</option>
+                            <option value="115200">115200</option>
+                        </select>
+                    </label>
+                    <label>Parity
+                        <select id="cfg-parity">
+                            <option value="0">None</option>
+                            <option value="1">Odd</option>
+                            <option value="2">Even</option>
+                        </select>
+                    </label>
+                    <label>Stop Bits
+                        <select id="cfg-stop">
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                        </select>
+                    </label>
+                    <label>Response Timeout (ms) <input type="number" id="cfg-rtu-timeout" min="100" max="10000"></label>
+                    <label>Max Retries <input type="number" id="cfg-retries" min="0" max="5"></label>
+                </fieldset>
+
+                <fieldset>
+                    <legend>UDP</legend>
+                    <label>UDP Enabled <input type="checkbox" id="cfg-udp-en"></label>
+                    <label>UDP Port <input type="number" id="cfg-udp-port" min="1" max="65535"></label>
+                </fieldset>
+
+                <fieldset>
+                    <legend>Auth</legend>
+                    <label>Auth Enabled <input type="checkbox" id="cfg-auth-en"></label>
+                    <label>Username <input type="text" id="cfg-auth-user"></label>
+                    <label>Password <input type="password" id="cfg-auth-pass"></label>
+                </fieldset>
+
+                <fieldset>
+                    <legend>Advanced</legend>
+                    <label>Inter-byte Timeout (ms) <input type="number" id="cfg-byte-timeout" min="1" max="100"></label>
+                    <label>Retry Delay (ms) <input type="number" id="cfg-retry-delay" min="0" max="5000"></label>
+                    <label>Inter-frame Delay (ms) <input type="number" id="cfg-frame-delay" min="1" max="100"></label>
+                    <label>Max TCP Clients <input type="number" id="cfg-max-clients" min="1" max="8"></label>
+                    <label>Queue Depth <input type="number" id="cfg-queue-depth" min="1" max="16"></label>
+                    <label>WDT Timeout (s) <input type="number" id="cfg-wdt" min="3" max="60"></label>
+                </fieldset>
+
+                <div class="form-actions">
+                    <button type="submit">Save Config</button>
+                    <button type="button" onclick="rebootDevice()">Reboot</button>
+                </div>
+                <div id="config-message"></div>
+            </form>
+        </section>
+
+        <section id="tab-stats" class="tab">
+            <h2>Gateway Statistics</h2>
+            <div id="stats-content">Loading...</div>
+            <button onclick="loadStats()">Refresh</button>
+            <button onclick="resetStats()">Reset Counters</button>
+        </section>
+
+        <section id="tab-diag" class="tab">
+            <h2>Diagnostics</h2>
+
+            <h3>Known Slaves</h3>
+            <div id="diag-slaves">Loading...</div>
+            <button onclick="loadSlaves()">Refresh Slaves</button>
+
+            <h3>Recent Errors</h3>
+            <div id="diag-errors">Loading...</div>
+            <button onclick="loadErrors()">Refresh Errors</button>
+        </section>
+
+        <section id="tab-ota" class="tab">
+            <h2>OTA Firmware Update</h2>
+            <p>Upload a new <code>modbus_gateway.bin</code> built for this device.</p>
+            <input type="file" id="ota-file" accept=".bin">
+            <button onclick="startOta()">Upload &amp; Flash</button>
+            <progress id="ota-progress" value="0" max="100" style="width:100%; margin-top:8px"></progress>
+            <div id="ota-message"></div>
+        </section>
+    </main>
+
+    <script src="/app.js"></script>
+</body>
+</html>

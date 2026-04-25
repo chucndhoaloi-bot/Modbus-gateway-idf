@@ -1,0 +1,94 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f0f2f5;
+    color: #333;
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 16px;
+}
+
+header h1 { font-size: 1.4em; margin-bottom: 12px; color: #1a73e8; }
+
+nav { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+
+nav button {
+    padding: 8px 16px;
+    border: 1px solid #ccc;
+    background: #fff;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.9em;
+}
+nav button.active { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+
+.tab { display: none; }
+.tab.active { display: block; }
+
+section {
+    background: #fff;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+h2 { font-size: 1.2em; margin-bottom: 16px; }
+h3 { font-size: 1em; margin: 20px 0 8px 0; }
+
+fieldset {
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    padding: 12px;
+    margin-bottom: 12px;
+}
+legend { font-weight: bold; font-size: 0.9em; color: #555; }
+
+label { display: block; margin: 8px 0; font-size: 0.9em; }
+
+input[type="text"], input[type="number"], input[type="password"], select {
+    width: 100%;
+    padding: 6px 8px;
+    margin-top: 4px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 0.9em;
+}
+
+input[type="checkbox"] { margin-left: 8px; }
+
+button {
+    padding: 8px 16px;
+    margin: 8px 4px 8px 0;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.9em;
+    background: #1a73e8;
+    color: #fff;
+}
+button:hover { opacity: 0.9; }
+
+.form-actions { margin-top: 16px; }
+.form-actions button:last-child { background: #d93025; }
+
+#config-message, #ota-message {
+    margin-top: 8px;
+    padding: 8px;
+    border-radius: 4px;
+    font-size: 0.9em;
+}
+.msg-ok  { background: #e6f4ea; color: #137333; }
+.msg-err { background: #fce8e6; color: #c5221f; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85em;
+    margin: 8px 0;
+}
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; }
+th     { background: #f8f9fa; font-weight: 600; }
+
+.online  { color: #137333; font-weight: bold; }
+.offline { color: #c5221f; }
