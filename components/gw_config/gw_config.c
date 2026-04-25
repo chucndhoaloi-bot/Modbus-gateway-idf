@@ -17,6 +17,7 @@ extern void diag_handle_command(const char *cmd);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>     /* strcasecmp */
 
 static const char *TAG = "CFG";
 
@@ -64,6 +65,9 @@ void config_set_defaults(void)
     /* Hardening */
     gw_config.wdt_timeout_s         = 10;
     gw_config.health_log_interval_s = 60;
+
+    /* Phase B.3 — operator MUST set a real password before any API works. */
+    gw_config.must_change_password  = 1;
 }
 
 static void nvs_get_str_safe(nvs_handle_t h, const char *k,
@@ -93,11 +97,16 @@ esp_err_t config_load(void)
 
     uint8_t version = 0;
     nvs_get_u8(h, "cfg_ver", &version);
-    if (version != CONFIG_VERSION) {
-        ESP_LOGW(TAG, "Config version %u != %u — resetting to defaults",
+    /* Phase B.3 / Flag 3 — when CONFIG_VERSION bumps we still load every
+     * key that *does* exist in NVS so user-tuned network / serial /
+     * username settings survive a firmware upgrade. Only fields the new
+     * firmware introduces will fall back to config_set_defaults() values
+     * (e.g. must_change_password defaults to 1, which deliberately
+     * re-prompts the operator after the upgrade). */
+    bool migrating = (version != CONFIG_VERSION);
+    if (migrating) {
+        ESP_LOGW(TAG, "Config version %u → %u, migrating (keeping existing fields)",
                  version, CONFIG_VERSION);
-        nvs_close(h);
-        return config_save();
     }
 
     nvs_get_u8(h,  "dhcp",        &gw_config.dhcp_enabled);
@@ -125,8 +134,16 @@ esp_err_t config_load(void)
     nvs_get_str_safe(h, "auth_p",  gw_config.auth_pass, sizeof(gw_config.auth_pass));
     nvs_get_u16(h, "wdt_to",      &gw_config.wdt_timeout_s);
     nvs_get_u16(h, "hlt_intv",    &gw_config.health_log_interval_s);
+    nvs_get_u8(h,  "must_chg",    &gw_config.must_change_password);
 
     nvs_close(h);
+
+    if (migrating) {
+        /* Force re-prompt of password policy on every major bump. */
+        gw_config.must_change_password = 1;
+        ESP_LOGW(TAG, "Migrated config; persisting with new version");
+        return config_save();
+    }
     ESP_LOGI(TAG, "Config loaded (v%d)", CONFIG_VERSION);
     return ESP_OK;
 }
@@ -166,6 +183,7 @@ esp_err_t config_save(void)
     nvs_set_str(h, "auth_p",     gw_config.auth_pass);
     nvs_set_u16(h, "wdt_to",     gw_config.wdt_timeout_s);
     nvs_set_u16(h, "hlt_intv",   gw_config.health_log_interval_s);
+    nvs_set_u8(h,  "must_chg",   gw_config.must_change_password);
 
     err = nvs_commit(h);
     nvs_close(h);
@@ -180,6 +198,39 @@ esp_err_t config_save(void)
 esp_err_t config_reset(void)
 {
     config_set_defaults();
+    return config_save();
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+ *  Phase B.3 — password helpers.
+ * ───────────────────────────────────────────────────────────────────── */
+
+static const char *k_weak_passwords[] = {
+    "admin", "password", "12345678", "qwerty", "letmein",
+    "modbus", "gateway", "rs485", "operator", "service",
+    NULL,
+};
+
+bool gw_config_is_strong_password(const char *pw, const char *user)
+{
+    if (!pw) return false;
+    size_t n = strlen(pw);
+    if (n < 8 || n > 31)              return false;
+    if (user && strcmp(pw, user) == 0) return false;
+    for (int i = 0; k_weak_passwords[i]; i++) {
+        if (strcasecmp(pw, k_weak_passwords[i]) == 0) return false;
+    }
+    return true;
+}
+
+esp_err_t gw_config_set_password(const char *new_pass)
+{
+    if (!gw_config_is_strong_password(new_pass, gw_config.auth_user)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    strncpy(gw_config.auth_pass, new_pass, sizeof(gw_config.auth_pass) - 1);
+    gw_config.auth_pass[sizeof(gw_config.auth_pass) - 1] = '\0';
+    gw_config.must_change_password = 0;
     return config_save();
 }
 
@@ -252,9 +303,21 @@ esp_err_t config_set_field(const char *key, const char *value)
     else if (!strcmp(key, "udp_port"))    gw_config.udp_port = (uint16_t)atoi(value);
     else if (!strcmp(key, "auth_en"))     gw_config.auth_enabled = (uint8_t)atoi(value);
     else if (!strcmp(key, "auth_user"))   strncpy(gw_config.auth_user, value, sizeof(gw_config.auth_user) - 1);
-    else if (!strcmp(key, "auth_pass"))   strncpy(gw_config.auth_pass, value, sizeof(gw_config.auth_pass) - 1);
+    else if (!strcmp(key, "auth_pass")) {
+        /* Phase B.3 — even on the local serial console, route password
+         * changes through the strong-password validator and clear
+         * must_change_password atomically. NVS commit happens inside. */
+        return gw_config_set_password(value);
+    }
     else if (!strcmp(key, "wdt_to"))      gw_config.wdt_timeout_s = (uint16_t)atoi(value);
     else if (!strcmp(key, "hlt_intv"))    gw_config.health_log_interval_s = (uint16_t)atoi(value);
+    else if (!strcmp(key, "must_chg")) {
+        /* Phase B.3 — physical-console rescue: allow ONLY clearing the
+         * lock (set to 0). Re-arming via console would be footgun. To
+         * lock the device again, run "reset" (factory defaults). */
+        if (strcmp(value, "0") != 0) return ESP_ERR_INVALID_ARG;
+        gw_config.must_change_password = 0;
+    }
     else                                  return ESP_ERR_NOT_FOUND;
     return ESP_OK;
 }
@@ -295,6 +358,8 @@ static void cmd_help(void)
     printf("  help                       - this message\r\n");
     printf("  show                       - print current config\r\n");
     printf("  set <key> <value>          - set a config field (then 'save')\r\n");
+    printf("    e.g. set auth_pass <strong-pw>   (validated, clears must_chg)\r\n");
+    printf("    e.g. set must_chg 0              (rescue: clear lock only)\r\n");
     printf("  save                       - persist config to NVS\r\n");
     printf("  reset                      - reset to defaults + save\r\n");
     printf("  reboot                     - reboot the gateway\r\n");

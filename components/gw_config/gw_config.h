@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define CONFIG_VERSION    2
+#define CONFIG_VERSION    3
 #define CONFIG_NAMESPACE  "gateway"
 
 typedef struct {
@@ -48,7 +48,14 @@ typedef struct {
     /* ── Hardening (Phase 1.1) ── */
     uint16_t wdt_timeout_s;
     uint16_t health_log_interval_s;
+
+    /* ── Phase B.3 — force-change-password ── */
+    uint8_t  must_change_password;   /* 1 after factory reset / fresh flash */
 } gw_config_t;
+
+/* Phase B.3 helpers exposed for the web layer's password handler. */
+bool gw_config_is_strong_password(const char *pw, const char *user);
+esp_err_t gw_config_set_password(const char *new_pass);
 
 extern gw_config_t gw_config;
 

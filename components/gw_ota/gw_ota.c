@@ -11,6 +11,7 @@
 #include "cJSON.h"
 
 #include <string.h>
+#include <stdbool.h>
 
 static const char *TAG = "OTA";
 
@@ -40,9 +41,27 @@ static void schedule_reboot(uint64_t after_us)
     esp_timer_start_once(t, after_us);
 }
 
+/* Phase B.3 — mirrors gw_auth_and_unlock() in gw_web.c.
+ * Combined HTTP Basic Auth + must_change_password lock check.
+ * Returns true iff caller may proceed. Otherwise the response was
+ * already emitted (401 from auth, or 423 Locked here). */
+static bool ota_auth_and_unlock(httpd_req_t *req)
+{
+    if (!gw_auth_check(req)) return false;
+    if (gw_config.must_change_password) {
+        httpd_resp_set_status(req, "423 Locked");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req,
+            "{\"error\":\"must_change_password\","
+            "\"msg\":\"Set a new admin password before using OTA.\"}");
+        return false;
+    }
+    return true;
+}
+
 esp_err_t handler_post_ota(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!ota_auth_and_unlock(req)) return ESP_OK;
 
     if (ota_status.state == OTA_IN_PROGRESS) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "OTA in progress");
@@ -164,7 +183,7 @@ esp_err_t handler_post_ota(httpd_req_t *req)
 
 esp_err_t handler_get_ota_status(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!ota_auth_and_unlock(req)) return ESP_OK;
     cJSON *r = cJSON_CreateObject();
     const char *st = "unknown";
     switch (ota_status.state) {

@@ -18,6 +18,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdbool.h>
 
 static const char *TAG = "WEB";
 
@@ -35,6 +36,30 @@ extern const uint8_t srv_key_start[]    asm("_binary_server_key_start");
 extern const uint8_t srv_key_end[]      asm("_binary_server_key_end");
 
 /* ---------- helpers ---------- */
+
+/* Phase B.3 — Reject API access while the operator hasn't set a real
+ * admin password yet. Return true if the response was already sent and
+ * the caller must bail out. */
+static bool reject_if_locked(httpd_req_t *req)
+{
+    if (!gw_config.must_change_password) return false;
+    httpd_resp_set_status(req, "423 Locked");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req,
+        "{\"error\":\"must_change_password\","
+        "\"msg\":\"Set a new admin password before using the API.\"}");
+    return true;
+}
+
+/* Phase B.3 — combined guard: HTTP Basic Auth + lock check.
+ * Used by every handler EXCEPT /api/status (UI needs to read the flag)
+ * and POST /api/config/password (the only way out of locked state). */
+static bool gw_auth_and_unlock(httpd_req_t *req)
+{
+    if (!gw_auth_check(req))   return false;   /* response already sent */
+    if (reject_if_locked(req)) return false;
+    return true;
+}
 
 static esp_err_t send_json(httpd_req_t *req, cJSON *root)
 {
@@ -115,14 +140,69 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(r, "udp_stack_hwm",     snap.udp_server_stack_hwm);
     cJSON_AddNumberToObject(r, "console_stack_hwm", snap.console_stack_hwm);
 
+    /* Phase B.3 — UI uses this to drive the lock-overlay. */
+    cJSON_AddBoolToObject(r, "must_change_password",
+                          gw_config.must_change_password);
+
     return send_json(req, r);
+}
+
+/* ---------- /api/config/password (Phase B.3) ---------- */
+
+static esp_err_t h_post_password(httpd_req_t *req)
+{
+    if (!gw_auth_check(req)) return ESP_OK;
+    /* DO NOT call reject_if_locked here — this is the unlock path. */
+
+    char buf[160];
+    int n = read_post_body(req, buf, sizeof(buf));
+    if (n < 0) return ESP_OK;        /* response already sent by helper */
+    if (n == 0) {                    /* Content-Length: 0 — explicit error */
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "empty body, expected {\"new_pass\":\"...\"}");
+        return ESP_OK;
+    }
+
+    cJSON *root = cJSON_Parse(buf);
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid JSON");
+        return ESP_OK;
+    }
+    cJSON *np = cJSON_GetObjectItem(root, "new_pass");
+    if (!cJSON_IsString(np) || np->valuestring == NULL) {
+        cJSON_Delete(root);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "missing new_pass");
+        return ESP_OK;
+    }
+
+    esp_err_t err = gw_config_set_password(np->valuestring);
+    cJSON_Delete(root);
+
+    if (err == ESP_ERR_INVALID_ARG) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req,
+            "{\"error\":\"weak_password\","
+            "\"msg\":\"\\u22658 chars, not equal to user, not in common list.\"}");
+        return ESP_OK;
+    }
+    if (err != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "config_save failed");
+        return ESP_OK;
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"ok\":true}");
+    ESP_LOGW(TAG, "admin password updated; must_change_password cleared");
+    return ESP_OK;
 }
 
 /* ---------- /api/config ---------- */
 
 static esp_err_t h_get_config(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!gw_auth_and_unlock(req)) return ESP_OK;
     cJSON *r = cJSON_CreateObject();
     cJSON_AddBoolToObject  (r, "dhcp_enabled", gw_config.dhcp_enabled);
     cJSON_AddStringToObject(r, "ip",   gw_config.ip_addr);
@@ -170,7 +250,7 @@ static esp_err_t h_get_config(httpd_req_t *req)
 
 static esp_err_t h_post_config(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!gw_auth_and_unlock(req)) return ESP_OK;
     char body[1024];
     int n = read_post_body(req, body, sizeof(body));
     if (n < 0) return ESP_FAIL;
@@ -203,7 +283,9 @@ static esp_err_t h_post_config(httpd_req_t *req)
     MAYBE_NUM (root, "udp_port",        gw_config.udp_port,              uint16_t);
     MAYBE_BOOL(root, "auth_enabled",    gw_config.auth_enabled);
     MAYBE_STR (root, "auth_user",       gw_config.auth_user);
-    MAYBE_STR (root, "auth_pass",       gw_config.auth_pass);
+    /* Phase B.3 — auth_pass deliberately NOT settable here: would let an
+     * authenticated client revert to a weak default and bypass
+     * gw_config_is_strong_password(). Use POST /api/config/password. */
     MAYBE_NUM (root, "wdt_timeout_s",   gw_config.wdt_timeout_s,         uint16_t);
     MAYBE_NUM (root, "health_log_interval_s",
                gw_config.health_log_interval_s, uint16_t);
@@ -240,7 +322,7 @@ static void reboot_cb(void *arg) { (void)arg; esp_restart(); }
 
 static esp_err_t h_post_reboot(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!gw_auth_and_unlock(req)) return ESP_OK;
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, "{\"ok\":true,\"message\":\"Rebooting in 1s\"}",
                     HTTPD_RESP_USE_STRLEN);
@@ -256,7 +338,7 @@ static esp_err_t h_post_reboot(httpd_req_t *req)
 
 static esp_err_t h_stats(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!gw_auth_and_unlock(req)) return ESP_OK;
     cJSON *r = cJSON_CreateObject();
     cJSON_AddNumberToObject(r, "requests_total",       (double)gw_stats.requests_total);
     cJSON_AddNumberToObject(r, "responses_ok",         (double)gw_stats.responses_ok);
@@ -278,7 +360,7 @@ static esp_err_t h_stats(httpd_req_t *req)
 
 static esp_err_t h_post_stats_reset(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!gw_auth_and_unlock(req)) return ESP_OK;
     gw_stats_reset();
     cJSON *r = cJSON_CreateObject();
     cJSON_AddBoolToObject(r, "ok", true);
@@ -289,7 +371,7 @@ static esp_err_t h_post_stats_reset(httpd_req_t *req)
 
 static esp_err_t h_diag_slaves(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!gw_auth_and_unlock(req)) return ESP_OK;
     cJSON *r = cJSON_CreateArray();
     for (int i = 1; i <= DIAG_MAX_SLAVES; i++) {
         const slave_stats_t *s = diag_get_slave_stats(i);
@@ -309,7 +391,7 @@ static esp_err_t h_diag_slaves(httpd_req_t *req)
 
 static esp_err_t h_diag_errors(httpd_req_t *req)
 {
-    if (!gw_auth_check(req)) return ESP_OK;
+    if (!gw_auth_and_unlock(req)) return ESP_OK;
     const error_log_t *log = diag_get_error_log();
     cJSON *r = cJSON_CreateArray();
     int idx;
@@ -337,9 +419,10 @@ URI("/",                HTTP_GET, h_index);
 URI("/style.css",       HTTP_GET, h_css);
 URI("/app.js",          HTTP_GET, h_js);
 URI("/api/status",      HTTP_GET, h_status);
-URI("/api/config",      HTTP_GET, h_get_config);
-URI("/api/config",      HTTP_POST, h_post_config);
-URI("/api/reboot",      HTTP_POST, h_post_reboot);
+URI("/api/config",          HTTP_GET, h_get_config);
+URI("/api/config",          HTTP_POST, h_post_config);
+URI("/api/config/password", HTTP_POST, h_post_password);
+URI("/api/reboot",          HTTP_POST, h_post_reboot);
 URI("/api/stats",       HTTP_GET, h_stats);
 URI("/api/stats/reset", HTTP_POST, h_post_stats_reset);
 URI("/api/diag/slaves", HTTP_GET, h_diag_slaves);
@@ -408,7 +491,10 @@ httpd_handle_t start_webserver(void)
     cfg.port_secure         = 443;
     cfg.transport_mode      = HTTPD_SSL_TRANSPORT_SECURE;
 
-    cfg.httpd.max_uri_handlers = 16;
+    /* 14 handlers today; Phase B.4-B.6 will add allowlist / rate-limit /
+     * CSRF endpoints. Keep headroom so httpd_register_uri_handler() never
+     * silently fails with ESP_ERR_HTTPD_HANDLERS_FULL. */
+    cfg.httpd.max_uri_handlers = 24;
     cfg.httpd.stack_size       = 10240;
     cfg.httpd.recv_wait_timeout = 30;
     cfg.httpd.send_wait_timeout = 30;
@@ -426,6 +512,7 @@ httpd_handle_t start_webserver(void)
     httpd_register_uri_handler(s, &uri_h_status);
     httpd_register_uri_handler(s, &uri_h_get_config);
     httpd_register_uri_handler(s, &uri_h_post_config);
+    httpd_register_uri_handler(s, &uri_h_post_password);
     httpd_register_uri_handler(s, &uri_h_post_reboot);
     httpd_register_uri_handler(s, &uri_h_stats);
     httpd_register_uri_handler(s, &uri_h_post_stats_reset);

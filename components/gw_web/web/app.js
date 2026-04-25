@@ -109,7 +109,9 @@ async function saveConfig(ev) {
         queue_depth:     +document.getElementById('cfg-queue-depth').value,
         auth_enabled:    document.getElementById('cfg-auth-en').checked,
         auth_user:       document.getElementById('cfg-auth-user').value,
-        auth_pass:       document.getElementById('cfg-auth-pass').value,
+        // Phase B.3 — auth_pass intentionally NOT submitted here. The
+        // server rejects setting auth_pass via /api/config; the only
+        // path is POST /api/config/password (validates strength).
         wdt_timeout_s:   +document.getElementById('cfg-wdt').value
     };
     try {
@@ -233,3 +235,54 @@ async function pollOta() {
         }
     } catch (e) { /* ignore */ }
 }
+
+// ── Phase B.3 — lock-overlay (force change password on first boot) ──
+async function checkLock() {
+    try {
+        var s = await apiGet('/api/status');
+        var ov = document.getElementById('lock-overlay');
+        if (s.must_change_password) {
+            ov.style.display = 'flex';
+            return true;
+        }
+        ov.style.display = 'none';
+    } catch (e) { /* ignore — page reload will retry */ }
+    return false;
+}
+
+async function submitNewPassword(ev) {
+    ev.preventDefault();
+    var p1  = document.getElementById('new-pass-1').value;
+    var p2  = document.getElementById('new-pass-2').value;
+    var err = document.getElementById('lock-error');
+    err.textContent = '';
+
+    if (p1 !== p2)        { err.textContent = 'Passwords do not match.'; return; }
+    if (p1.length < 8)    { err.textContent = 'Need ≥ 8 characters.';    return; }
+
+    try {
+        // Same-origin fetch — browser auto-attaches the cached
+        // HTTP Basic Auth header obtained from the earlier
+        // checkLock() -> /api/status request. The server still
+        // requires gw_auth_check() to pass before unlocking.
+        var resp = await fetch('/api/config/password', {
+            method:      'POST',
+            credentials: 'same-origin',
+            headers:     { 'Content-Type': 'application/json' },
+            body:        JSON.stringify({ new_pass: p1 }),
+        });
+        if (!resp.ok) {
+            var body = await resp.text();
+            err.textContent = 'Server rejected: ' + body;
+            return;
+        }
+        document.getElementById('lock-overlay').style.display = 'none';
+        alert('Password updated. Please log in again with the new password.');
+        location.reload();
+    } catch (e) {
+        err.textContent = 'Network error: ' + e;
+    }
+}
+
+// Run lock check before doing anything else.
+document.addEventListener('DOMContentLoaded', checkLock);

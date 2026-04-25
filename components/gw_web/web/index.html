@@ -7,6 +7,27 @@
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+    <!-- Phase B.3 — full-screen overlay shown on first boot until the
+         operator picks a real admin password. -->
+    <div id="lock-overlay" class="lock-overlay" style="display:none">
+        <div class="lock-card">
+            <h2>Set a new admin password</h2>
+            <p>This gateway is shipping with the default <code>admin/admin</code>
+               credentials. For safety, all configuration and OTA endpoints
+               are locked until you choose a real password.</p>
+            <form onsubmit="submitNewPassword(event)">
+                <label>New password (≥ 8 chars, not "admin" / "password" / …)
+                    <input type="password" id="new-pass-1" required minlength="8">
+                </label>
+                <label>Confirm
+                    <input type="password" id="new-pass-2" required minlength="8">
+                </label>
+                <button type="submit">Save password</button>
+            </form>
+            <p id="lock-error" class="error"></p>
+        </div>
+    </div>
+
     <header>
         <h1>Modbus TCP / RTU Gateway</h1>
         <nav>
@@ -75,7 +96,11 @@
                     <legend>Auth</legend>
                     <label>Auth Enabled <input type="checkbox" id="cfg-auth-en"></label>
                     <label>Username <input type="text" id="cfg-auth-user"></label>
-                    <label>Password <input type="password" id="cfg-auth-pass"></label>
+                    <p class="hint">To change the admin password use the
+                       lock screen (the overlay shown right after a
+                       factory reset). Password edits are deliberately
+                       not allowed from this form to prevent accidental
+                       downgrade to a weak default.</p>
                 </fieldset>
 
                 <fieldset>
