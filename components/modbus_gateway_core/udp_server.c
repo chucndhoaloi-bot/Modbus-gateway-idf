@@ -3,8 +3,9 @@
 #include "modbus_tcp.h"
 #include "gateway.h"
 #include "gw_config.h"
-#include "gw_diag.h"
-#include "uart_rs485.h"
+/* gw_diag is consumer of modbus_gateway_core (gw_stats), so we cannot include
+ * its header from here without a build-order cycle. */
+#include "rs485.h"
 
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
