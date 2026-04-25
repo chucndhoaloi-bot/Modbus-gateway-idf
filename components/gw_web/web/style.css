@@ -92,3 +92,48 @@ th     { background: #f8f9fa; font-weight: 600; }
 
 .online  { color: #137333; font-weight: bold; }
 .offline { color: #c5221f; }
+
+/* Phase B.3 — lock-overlay */
+.lock-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 24, 36, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+}
+.lock-card {
+    background: #fff;
+    color: #222;
+    border-radius: 8px;
+    padding: 24px 28px;
+    width: min(440px, 92vw);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+.lock-card h2  { margin-top: 0; }
+.lock-card p   { font-size: 14px; line-height: 1.5; }
+.lock-card label {
+    display: block;
+    margin: 12px 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+.lock-card input {
+    width: 100%;
+    padding: 6px 8px;
+    box-sizing: border-box;
+    font-size: 14px;
+}
+.lock-card button {
+    margin-top: 16px;
+    width: 100%;
+    padding: 10px;
+    background: #c0392b;
+    color: #fff;
+    border: 0;
+    border-radius: 4px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.lock-card .error { color: #c0392b; min-height: 1em; }

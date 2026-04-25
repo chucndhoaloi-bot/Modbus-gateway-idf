@@ -43,6 +43,13 @@ static void schedule_reboot(uint64_t after_us)
 esp_err_t handler_post_ota(httpd_req_t *req)
 {
     if (!gw_auth_check(req)) return ESP_OK;
+    if (gw_config.must_change_password) {
+        httpd_resp_set_status(req, "423 Locked");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req,
+            "{\"error\":\"must_change_password\"}");
+        return ESP_OK;
+    }
 
     if (ota_status.state == OTA_IN_PROGRESS) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "OTA in progress");
@@ -165,6 +172,13 @@ esp_err_t handler_post_ota(httpd_req_t *req)
 esp_err_t handler_get_ota_status(httpd_req_t *req)
 {
     if (!gw_auth_check(req)) return ESP_OK;
+    if (gw_config.must_change_password) {
+        httpd_resp_set_status(req, "423 Locked");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req,
+            "{\"error\":\"must_change_password\"}");
+        return ESP_OK;
+    }
     cJSON *r = cJSON_CreateObject();
     const char *st = "unknown";
     switch (ota_status.state) {

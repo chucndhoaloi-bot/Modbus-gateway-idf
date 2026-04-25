@@ -233,3 +233,49 @@ async function pollOta() {
         }
     } catch (e) { /* ignore */ }
 }
+
+// ── Phase B.3 — lock-overlay (force change password on first boot) ──
+async function checkLock() {
+    try {
+        var s = await apiGet('/api/status');
+        var ov = document.getElementById('lock-overlay');
+        if (s.must_change_password) {
+            ov.style.display = 'flex';
+            return true;
+        }
+        ov.style.display = 'none';
+    } catch (e) { /* ignore — page reload will retry */ }
+    return false;
+}
+
+async function submitNewPassword(ev) {
+    ev.preventDefault();
+    var p1  = document.getElementById('new-pass-1').value;
+    var p2  = document.getElementById('new-pass-2').value;
+    var err = document.getElementById('lock-error');
+    err.textContent = '';
+
+    if (p1 !== p2)        { err.textContent = 'Passwords do not match.'; return; }
+    if (p1.length < 8)    { err.textContent = 'Need ≥ 8 characters.';    return; }
+
+    try {
+        var resp = await fetch('/api/config/password', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ new_pass: p1 }),
+        });
+        if (!resp.ok) {
+            var body = await resp.text();
+            err.textContent = 'Server rejected: ' + body;
+            return;
+        }
+        document.getElementById('lock-overlay').style.display = 'none';
+        alert('Password updated. Please log in again with the new password.');
+        location.reload();
+    } catch (e) {
+        err.textContent = 'Network error: ' + e;
+    }
+}
+
+// Run lock check before doing anything else.
+document.addEventListener('DOMContentLoaded', checkLock);

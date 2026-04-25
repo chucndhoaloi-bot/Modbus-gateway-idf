@@ -106,7 +106,7 @@ All `/api/*` endpoints honor HTTP Basic Auth when `auth_enabled=true`.
 | A     | (refactor only, no doc)          | merged   |
 | B.1   | [docs/phase_B1_https.md](docs/phase_B1_https.md) | in review |
 | B.2   | [docs/phase_B2_signed_ota.md](docs/phase_B2_signed_ota.md) | in review |
-| B.3   | Force-change-password            | upcoming |
+| B.3   | [docs/phase_B3_force_change_password.md](docs/phase_B3_force_change_password.md) | in review |
 | B.4   | IP allowlist                     | upcoming |
 | B.5   | Per-IP rate limit                | upcoming |
 | B.6   | CSRF token                       | upcoming |

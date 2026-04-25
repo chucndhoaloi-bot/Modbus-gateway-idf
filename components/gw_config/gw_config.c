@@ -17,6 +17,7 @@ extern void diag_handle_command(const char *cmd);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>     /* strcasecmp */
 
 static const char *TAG = "CFG";
 
@@ -64,6 +65,9 @@ void config_set_defaults(void)
     /* Hardening */
     gw_config.wdt_timeout_s         = 10;
     gw_config.health_log_interval_s = 60;
+
+    /* Phase B.3 — operator MUST set a real password before any API works. */
+    gw_config.must_change_password  = 1;
 }
 
 static void nvs_get_str_safe(nvs_handle_t h, const char *k,
@@ -125,6 +129,7 @@ esp_err_t config_load(void)
     nvs_get_str_safe(h, "auth_p",  gw_config.auth_pass, sizeof(gw_config.auth_pass));
     nvs_get_u16(h, "wdt_to",      &gw_config.wdt_timeout_s);
     nvs_get_u16(h, "hlt_intv",    &gw_config.health_log_interval_s);
+    nvs_get_u8(h,  "must_chg",    &gw_config.must_change_password);
 
     nvs_close(h);
     ESP_LOGI(TAG, "Config loaded (v%d)", CONFIG_VERSION);
@@ -166,6 +171,7 @@ esp_err_t config_save(void)
     nvs_set_str(h, "auth_p",     gw_config.auth_pass);
     nvs_set_u16(h, "wdt_to",     gw_config.wdt_timeout_s);
     nvs_set_u16(h, "hlt_intv",   gw_config.health_log_interval_s);
+    nvs_set_u8(h,  "must_chg",   gw_config.must_change_password);
 
     err = nvs_commit(h);
     nvs_close(h);
@@ -180,6 +186,39 @@ esp_err_t config_save(void)
 esp_err_t config_reset(void)
 {
     config_set_defaults();
+    return config_save();
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+ *  Phase B.3 — password helpers.
+ * ───────────────────────────────────────────────────────────────────── */
+
+static const char *k_weak_passwords[] = {
+    "admin", "password", "12345678", "qwerty", "letmein",
+    "modbus", "gateway", "rs485", "operator", "service",
+    NULL,
+};
+
+bool gw_config_is_strong_password(const char *pw, const char *user)
+{
+    if (!pw) return false;
+    size_t n = strlen(pw);
+    if (n < 8 || n > 31)              return false;
+    if (user && strcmp(pw, user) == 0) return false;
+    for (int i = 0; k_weak_passwords[i]; i++) {
+        if (strcasecmp(pw, k_weak_passwords[i]) == 0) return false;
+    }
+    return true;
+}
+
+esp_err_t gw_config_set_password(const char *new_pass)
+{
+    if (!gw_config_is_strong_password(new_pass, gw_config.auth_user)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    strncpy(gw_config.auth_pass, new_pass, sizeof(gw_config.auth_pass) - 1);
+    gw_config.auth_pass[sizeof(gw_config.auth_pass) - 1] = '\0';
+    gw_config.must_change_password = 0;
     return config_save();
 }
 
