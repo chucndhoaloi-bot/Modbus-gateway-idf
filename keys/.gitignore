@@ -1,0 +1,4 @@
+# Never commit private signing keys.
+*.pem
+*.key
+!secure_boot_pubkey.pem
