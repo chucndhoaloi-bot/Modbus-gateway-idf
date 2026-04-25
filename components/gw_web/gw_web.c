@@ -156,7 +156,12 @@ static esp_err_t h_post_password(httpd_req_t *req)
 
     char buf[160];
     int n = read_post_body(req, buf, sizeof(buf));
-    if (n <= 0) return ESP_OK;
+    if (n < 0) return ESP_OK;        /* response already sent by helper */
+    if (n == 0) {                    /* Content-Length: 0 — explicit error */
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "empty body, expected {\"new_pass\":\"...\"}");
+        return ESP_OK;
+    }
 
     cJSON *root = cJSON_Parse(buf);
     if (!root) {
@@ -278,7 +283,9 @@ static esp_err_t h_post_config(httpd_req_t *req)
     MAYBE_NUM (root, "udp_port",        gw_config.udp_port,              uint16_t);
     MAYBE_BOOL(root, "auth_enabled",    gw_config.auth_enabled);
     MAYBE_STR (root, "auth_user",       gw_config.auth_user);
-    MAYBE_STR (root, "auth_pass",       gw_config.auth_pass);
+    /* Phase B.3 — auth_pass deliberately NOT settable here: would let an
+     * authenticated client revert to a weak default and bypass
+     * gw_config_is_strong_password(). Use POST /api/config/password. */
     MAYBE_NUM (root, "wdt_timeout_s",   gw_config.wdt_timeout_s,         uint16_t);
     MAYBE_NUM (root, "health_log_interval_s",
                gw_config.health_log_interval_s, uint16_t);
@@ -484,7 +491,10 @@ httpd_handle_t start_webserver(void)
     cfg.port_secure         = 443;
     cfg.transport_mode      = HTTPD_SSL_TRANSPORT_SECURE;
 
-    cfg.httpd.max_uri_handlers = 16;
+    /* 14 handlers today; Phase B.4-B.6 will add allowlist / rate-limit /
+     * CSRF endpoints. Keep headroom so httpd_register_uri_handler() never
+     * silently fails with ESP_ERR_HTTPD_HANDLERS_FULL. */
+    cfg.httpd.max_uri_handlers = 24;
     cfg.httpd.stack_size       = 10240;
     cfg.httpd.recv_wait_timeout = 30;
     cfg.httpd.send_wait_timeout = 30;

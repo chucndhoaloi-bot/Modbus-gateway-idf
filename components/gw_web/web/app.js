@@ -109,7 +109,9 @@ async function saveConfig(ev) {
         queue_depth:     +document.getElementById('cfg-queue-depth').value,
         auth_enabled:    document.getElementById('cfg-auth-en').checked,
         auth_user:       document.getElementById('cfg-auth-user').value,
-        auth_pass:       document.getElementById('cfg-auth-pass').value,
+        // Phase B.3 — auth_pass intentionally NOT submitted here. The
+        // server rejects setting auth_pass via /api/config; the only
+        // path is POST /api/config/password (validates strength).
         wdt_timeout_s:   +document.getElementById('cfg-wdt').value
     };
     try {
@@ -259,10 +261,15 @@ async function submitNewPassword(ev) {
     if (p1.length < 8)    { err.textContent = 'Need ≥ 8 characters.';    return; }
 
     try {
+        // Same-origin fetch — browser auto-attaches the cached
+        // HTTP Basic Auth header obtained from the earlier
+        // checkLock() -> /api/status request. The server still
+        // requires gw_auth_check() to pass before unlocking.
         var resp = await fetch('/api/config/password', {
-            method:  'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ new_pass: p1 }),
+            method:      'POST',
+            credentials: 'same-origin',
+            headers:     { 'Content-Type': 'application/json' },
+            body:        JSON.stringify({ new_pass: p1 }),
         });
         if (!resp.ok) {
             var body = await resp.text();
