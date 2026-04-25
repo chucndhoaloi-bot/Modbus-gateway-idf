@@ -84,7 +84,8 @@ and changes to one module don't ripple into unrelated ones.
 
 | Method | Path                  | Purpose                          |
 | ------ | --------------------- | -------------------------------- |
-| GET    | `/`                   | Web UI                           |
+| GET    | `/` (port 443, HTTPS) | Web UI                           |
+| any    | `*` (port 80)         | 301 redirect to HTTPS            |
 | GET    | `/api/status`         | Live system status               |
 | GET    | `/api/config`         | Read configuration               |
 | POST   | `/api/config`         | Update + persist configuration   |
@@ -98,6 +99,23 @@ and changes to one module don't ripple into unrelated ones.
 
 All `/api/*` endpoints honor HTTP Basic Auth when `auth_enabled=true`.
 
+## Production hardening — phase docs
+
+| Phase | Doc                              | Status   |
+| ----- | -------------------------------- | -------- |
+| A     | (refactor only, no doc)          | merged   |
+| B.1   | [docs/phase_B1_https.md](docs/phase_B1_https.md) | in review |
+| B.2   | OTA signed image                 | upcoming |
+| B.3   | Force-change-password            | upcoming |
+| B.4   | IP allowlist                     | upcoming |
+| B.5   | Per-IP rate limit                | upcoming |
+| B.6   | CSRF token                       | upcoming |
+| C…G   | reliability / industrial / ops   | upcoming |
+
+Each phase ships a markdown document under `docs/` explaining the
+theory, data structures, and algorithms — modeled after the original
+"Giáo trình Modbus RTU Gateway".
+
 ## Notes
 
 * Code was joined from the giáo trình; minor gluing was applied to make
@@ -105,3 +123,6 @@ All `/api/*` endpoints honor HTTP Basic Auth when `auth_enabled=true`.
 * No ESP-IDF toolchain was available in the assembly environment, so the
   project has been validated only by static review. Run `idf.py build`
   on your host to surface any final include-path / API-version issues.
+* TLS cert in `components/gw_web/certs/` is for development only. For
+  production deployment, regenerate with `bash regen.sh` (and ideally
+  switch to runtime per-device generation — see upcoming Phase E doc).

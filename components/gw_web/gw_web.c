@@ -13,9 +13,11 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_https_server.h"
 #include "cJSON.h"
 
 #include <string.h>
+#include <stdio.h>
 
 static const char *TAG = "WEB";
 
@@ -25,6 +27,12 @@ extern const uint8_t style_css_start[]  asm("_binary_style_css_start");
 extern const uint8_t style_css_end[]    asm("_binary_style_css_end");
 extern const uint8_t app_js_start[]     asm("_binary_app_js_start");
 extern const uint8_t app_js_end[]       asm("_binary_app_js_end");
+
+/* TLS server cert + private key, embedded as text via EMBED_TXTFILES. */
+extern const uint8_t srv_crt_start[]    asm("_binary_server_crt_start");
+extern const uint8_t srv_crt_end[]      asm("_binary_server_crt_end");
+extern const uint8_t srv_key_start[]    asm("_binary_server_key_start");
+extern const uint8_t srv_key_end[]      asm("_binary_server_key_end");
 
 /* ---------- helpers ---------- */
 
@@ -339,18 +347,76 @@ URI("/api/diag/errors", HTTP_GET, h_diag_errors);
 URI("/api/ota",         HTTP_POST, handler_post_ota);
 URI("/api/ota/status",  HTTP_GET,  handler_get_ota_status);
 
-httpd_handle_t start_webserver(void)
+/* ---------- HTTP -> HTTPS redirect (port 80) ---------- */
+
+static esp_err_t h_redirect(httpd_req_t *req)
 {
-    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.max_uri_handlers = 16;
-    cfg.stack_size       = 8192;
-    cfg.server_port      = 80;
-    cfg.recv_wait_timeout = 30;
-    cfg.send_wait_timeout = 30;
+    char host[64] = "";
+    if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) {
+        snprintf(host, sizeof(host), "%s", "modbus-gw.local");
+    }
+    /* Strip any :port suffix from Host so we don't redirect to :80. */
+    char *colon = strchr(host, ':');
+    if (colon) *colon = '\0';
+
+    char loc[160];
+    snprintf(loc, sizeof(loc), "https://%s%s", host, req->uri);
+    httpd_resp_set_status(req, "301 Moved Permanently");
+    httpd_resp_set_hdr(req, "Location", loc);
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_send(req, NULL, 0);
+    return ESP_OK;
+}
+
+static const httpd_uri_t uri_redirect = {
+    .uri      = "/*",
+    .method   = HTTP_GET,
+    .handler  = h_redirect,
+    .user_ctx = NULL,
+};
+
+static httpd_handle_t start_redirect_server(void)
+{
+    httpd_config_t cfg     = HTTPD_DEFAULT_CONFIG();
+    cfg.server_port        = 80;
+    cfg.ctrl_port          = 32767;             /* avoid clash with TLS one */
+    cfg.max_uri_handlers   = 1;
+    cfg.uri_match_fn       = httpd_uri_match_wildcard;
+    cfg.stack_size         = 4096;
 
     httpd_handle_t s = NULL;
     if (httpd_start(&s, &cfg) != ESP_OK) {
-        ESP_LOGE(TAG, "httpd_start failed");
+        ESP_LOGW(TAG, "redirect server failed to start");
+        return NULL;
+    }
+    httpd_register_uri_handler(s, &uri_redirect);
+    ESP_LOGI(TAG, "HTTP redirect server up on :80 -> :443");
+    return s;
+}
+
+/* ---------- HTTPS main server (port 443) ---------- */
+
+static httpd_handle_t s_redirect_server = NULL;
+
+httpd_handle_t start_webserver(void)
+{
+    httpd_ssl_config_t cfg  = HTTPD_SSL_CONFIG_DEFAULT();
+    cfg.servercert          = srv_crt_start;
+    cfg.servercert_len      = srv_crt_end - srv_crt_start;
+    cfg.prvtkey_pem         = srv_key_start;
+    cfg.prvtkey_len         = srv_key_end - srv_key_start;
+    cfg.port_secure         = 443;
+    cfg.transport_mode      = HTTPD_SSL_TRANSPORT_SECURE;
+
+    cfg.httpd.max_uri_handlers = 16;
+    cfg.httpd.stack_size       = 10240;
+    cfg.httpd.recv_wait_timeout = 30;
+    cfg.httpd.send_wait_timeout = 30;
+    cfg.httpd.max_open_sockets  = 4;
+
+    httpd_handle_t s = NULL;
+    if (httpd_ssl_start(&s, &cfg) != ESP_OK) {
+        ESP_LOGE(TAG, "httpd_ssl_start failed");
         return NULL;
     }
 
@@ -368,11 +434,17 @@ httpd_handle_t start_webserver(void)
     httpd_register_uri_handler(s, &uri_handler_post_ota);
     httpd_register_uri_handler(s, &uri_handler_get_ota_status);
 
-    ESP_LOGI(TAG, "HTTP server up on :%u", cfg.server_port);
+    ESP_LOGI(TAG, "HTTPS server up on :443");
+
+    s_redirect_server = start_redirect_server();
     return s;
 }
 
 void stop_webserver(httpd_handle_t s)
 {
-    if (s) httpd_stop(s);
+    if (s) httpd_ssl_stop(s);
+    if (s_redirect_server) {
+        httpd_stop(s_redirect_server);
+        s_redirect_server = NULL;
+    }
 }
