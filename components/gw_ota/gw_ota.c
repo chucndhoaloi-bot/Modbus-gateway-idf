@@ -122,8 +122,15 @@ esp_err_t handler_post_ota(httpd_req_t *req)
     err = esp_ota_end(h);
     if (err != ESP_OK) {
         ota_status.state = OTA_FAILED;
-        snprintf(ota_status.error_msg, sizeof(ota_status.error_msg),
-                 "ota_end: %s", esp_err_to_name(err));
+        if (err == ESP_ERR_OTA_VALIDATE_FAILED) {
+            /* Phase B.2: signed-image scheme is enabled and the uploaded
+             * binary failed signature/hash verification. */
+            snprintf(ota_status.error_msg, sizeof(ota_status.error_msg),
+                     "image signature invalid (rebuild with correct key)");
+        } else {
+            snprintf(ota_status.error_msg, sizeof(ota_status.error_msg),
+                     "ota_end: %s", esp_err_to_name(err));
+        }
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                             ota_status.error_msg);
         return ESP_FAIL;
